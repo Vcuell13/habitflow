@@ -16,14 +16,7 @@
 		{
 			"binding": "DB",
 			"database_name": "habitflow-db",
-			// Replace with the id printed by: npx wrangler d1 create habitflow-db
 			"database_id": "b7296e51-a761-4eb1-9620-d14074ff7955"
-		},
-		{
-			"binding": "habitflow_db",
-			"database_name": "habitflow-db",
-			"database_id": "b7296e51-a761-4eb1-9620-d14074ff7955",
-			"remote": true
 		}
 	]
 }
