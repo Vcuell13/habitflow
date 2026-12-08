@@ -1,21 +1,29 @@
 {
-  // Cloudflare Workers config: the Worker (worker/index.js) answers /api/*,
-  // and the built Vue app in ./dist is served for every other URL.
-  "name": "habitflow",
-  "main": "worker/index.js",
-  "compatibility_date": "2026-10-01",
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "habitflow-db",
-      // Replace with the id printed by: npx wrangler d1 create habitflow-db
-      "database_id": "PASTE-YOUR-DATABASE-ID-HERE"
-    }
-  ]
+	// Cloudflare Workers config: the Worker (worker/index.js) answers /api/*,
+	// and the built Vue app in ./dist is served for every other URL.
+	"name": "habitflow",
+	"main": "worker/index.js",
+	"compatibility_date": "2026-10-01",
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": [
+			"/api/*"
+		]
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "habitflow-db",
+			// Replace with the id printed by: npx wrangler d1 create habitflow-db
+			"database_id": "b7296e51-a761-4eb1-9620-d14074ff7955"
+		},
+		{
+			"binding": "habitflow_db",
+			"database_name": "habitflow-db",
+			"database_id": "b7296e51-a761-4eb1-9620-d14074ff7955",
+			"remote": true
+		}
+	]
 }
