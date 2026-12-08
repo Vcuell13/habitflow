@@ -1,4 +1,4 @@
-// All dates are stored as local "YYYY-MM-DD" keys so streaks follow the user's own day.
+// Dates are stored as local "YYYY-MM-DD" keys so streaks follow the user's own day.
 export function toKey(date = new Date()) {
   const y = date.getFullYear()
   const m = String(date.getMonth() + 1).padStart(2, '0')
@@ -18,11 +18,15 @@ export function addDays(date, n) {
 }
 
 export const todayKey = () => toKey(new Date())
+export const isWeekend = (date) => date.getDay() === 0 || date.getDay() === 6
 
-export function formatLong(date) {
-  return date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+// Monday of the week the date falls in, as a key.
+export function weekKey(date) {
+  const offset = (date.getDay() + 6) % 7
+  return toKey(addDays(date, -offset))
 }
 
-export function formatShort(date) {
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-}
+export const formatLong = (date) =>
+  date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+export const formatShort = (date) => date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+export const formatMonth = (date) => date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })

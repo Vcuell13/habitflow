@@ -1,120 +1,177 @@
-import { ref, computed, watch } from 'vue'
-import { toKey, todayKey, addDays } from '../utils/date'
-
-const STORAGE_KEY = 'habitflow:v1'
+import { ref, computed } from 'vue'
+import { api } from '../api'
+import { toKey, todayKey, fromKey, addDays, isWeekend, weekKey } from '../utils/date'
 
 export const FREQUENCIES = [
   { value: 'daily', label: 'Every day' },
   { value: 'weekdays', label: 'Weekdays' },
   { value: 'weekly', label: 'Once a week' },
 ]
+export const frequencyLabel = (value) => FREQUENCIES.find((f) => f.value === value)?.label ?? 'Every day'
 
-export const frequencyLabel = (value) =>
-  FREQUENCIES.find((f) => f.value === value)?.label ?? 'Every day'
+export const ICONS = ['leaf', 'drop', 'book', 'steps', 'dumbbell', 'moon']
 
-// Picks an icon from the habit name so the user doesn't have to choose one.
+// Suggests an icon from the habit name (user can still change it).
 export function guessIcon(name = '') {
   const n = name.toLowerCase()
   if (/water|drink|hydrat/.test(n)) return 'drop'
   if (/read|book|study|page|learn/.test(n)) return 'book'
   if (/walk|run|step|jog|hike/.test(n)) return 'steps'
   if (/gym|workout|lift|stretch|yoga|exercise/.test(n)) return 'dumbbell'
-  if (/sleep|bed|rest/.test(n)) return 'moon'
+  if (/sleep|bed|rest|meditat/.test(n)) return 'moon'
   return 'leaf'
 }
 
-function seedHabits() {
-  const today = new Date()
-  const days = (count, skipToday = false) =>
-    Array.from({ length: count }, (_, i) => toKey(addDays(today, -(i + (skipToday ? 1 : 0)))))
-  return [
-    { id: crypto.randomUUID(), name: 'Drink water', note: '8 glasses', frequency: 'daily', icon: 'drop', createdAt: toKey(addDays(today, -20)), completions: days(8) },
-    { id: crypto.randomUUID(), name: 'Read 10 pages', note: 'A little time to unwind', frequency: 'daily', icon: 'book', createdAt: toKey(addDays(today, -20)), completions: days(4, true) },
-    { id: crypto.randomUUID(), name: 'Take a walk', note: '20 minutes', frequency: 'daily', icon: 'steps', createdAt: toKey(addDays(today, -20)), completions: days(6) },
-  ]
+// ---------- streak logic (works per frequency) ----------
+export const isDoneOn = (habit, key) => habit.completions.includes(key)
+export const doneToday = (habit) => isDoneOn(habit, todayKey())
+export const doneThisWeek = (habit) => {
+  const wk = weekKey(new Date())
+  return habit.completions.some((k) => weekKey(fromKey(k)) === wk)
 }
 
-function load() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) return JSON.parse(raw)
-  } catch {
-    /* storage unavailable or corrupted – fall back to sample data */
-  }
-  return seedHabits()
-}
+// "Done" for the current period: today for daily/weekday habits, this week for weekly ones.
+export const isDoneForPeriod = (habit) => (habit.frequency === 'weekly' ? doneThisWeek(habit) : doneToday(habit))
 
-// Module-level state = one shared store for every component that calls useHabits().
-const habits = ref(load())
+// Is the habit expected today? Weekday habits rest on weekends.
+export const isDueToday = (habit) => !(habit.frequency === 'weekdays' && isWeekend(new Date()))
 
-watch(
-  habits,
-  (value) => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
-    } catch {
-      /* ignore quota / private-mode errors */
-    }
-  },
-  { deep: true },
-)
+export const streakUnit = (habit) => (habit.frequency === 'weekly' ? 'week' : 'day')
 
-export function isDoneOn(habit, key) {
-  return habit.completions.includes(key)
-}
-
-// Consecutive days completed, counting back from today.
-// If today isn't checked yet, the streak is still "alive" from yesterday.
 export function currentStreak(habit) {
-  const set = new Set(habit.completions)
+  const done = new Set(habit.completions)
+
+  if (habit.frequency === 'weekly') {
+    const weeks = new Set(habit.completions.map((k) => weekKey(fromKey(k))))
+    let cursor = new Date()
+    if (!weeks.has(weekKey(cursor))) cursor = addDays(cursor, -7) // this week isn't over yet
+    let streak = 0
+    while (weeks.has(weekKey(cursor))) {
+      streak++
+      cursor = addDays(cursor, -7)
+    }
+    return streak
+  }
+
+  const skip = habit.frequency === 'weekdays' ? isWeekend : () => false
+  const prev = (d) => {
+    let p = addDays(d, -1)
+    while (skip(p)) p = addDays(p, -1)
+    return p
+  }
   let cursor = new Date()
-  if (!set.has(toKey(cursor))) cursor = addDays(cursor, -1)
+  while (skip(cursor)) cursor = addDays(cursor, -1)
+  if (!done.has(toKey(cursor))) cursor = prev(cursor) // today still counts as "in progress"
   let streak = 0
-  while (set.has(toKey(cursor))) {
+  while (done.has(toKey(cursor))) {
     streak++
-    cursor = addDays(cursor, -1)
+    cursor = prev(cursor)
   }
   return streak
 }
 
-// Start/end dates of the current streak, for the history page.
+// Start and end dates of the current streak (for the history page).
 export function streakRange(habit) {
   const length = currentStreak(habit)
   if (!length) return null
-  const set = new Set(habit.completions)
-  const end = set.has(todayKey()) ? new Date() : addDays(new Date(), -1)
-  return { start: addDays(end, -(length - 1)), end, length }
+  const sorted = [...habit.completions]
+    .filter((k) => habit.frequency !== 'weekdays' || !isWeekend(fromKey(k)))
+    .sort()
+  const end = fromKey(sorted[sorted.length - 1])
+  if (habit.frequency === 'weekly') return { length, start: addDays(end, -7 * (length - 1)), end }
+  let start = end
+  let counted = 1
+  while (counted < length) {
+    start = addDays(start, -1)
+    if (habit.frequency === 'weekdays' && isWeekend(start)) continue
+    counted++
+  }
+  return { length, start, end }
+}
+
+// ---------- shared store ----------
+const habits = ref([])
+const loading = ref(false)
+const loaded = ref(false)
+const error = ref('')
+
+function fail(err) {
+  error.value = err.message
+  setTimeout(() => {
+    if (error.value === err.message) error.value = ''
+  }, 4000)
 }
 
 export function useHabits() {
-  const doneToday = computed(() => habits.value.filter((h) => isDoneOn(h, todayKey())).length)
+  const dueToday = computed(() => habits.value.filter(isDueToday))
+  const completedToday = computed(() => dueToday.value.filter(isDoneForPeriod).length)
 
-  function addHabit({ name, note = '', frequency = 'daily' }) {
-    const habit = {
-      id: crypto.randomUUID(),
-      name: name.trim(),
-      note: note.trim(),
-      frequency,
-      icon: guessIcon(name),
-      createdAt: todayKey(),
-      completions: [],
+  async function fetchHabits(force = false) {
+    if (loaded.value && !force) return
+    loading.value = true
+    try {
+      habits.value = await api('/habits')
+      loaded.value = true
+    } catch (err) {
+      fail(err)
+    } finally {
+      loading.value = false
     }
+  }
+
+  async function addHabit(data) {
+    const habit = await api('/habits', { method: 'POST', body: { ...data, today: todayKey() } })
     habits.value.push(habit)
     return habit
   }
 
-  function deleteHabit(id) {
-    habits.value = habits.value.filter((h) => h.id !== id)
+  async function updateHabit(id, data) {
+    await api(`/habits/${id}`, { method: 'PUT', body: data })
+    const habit = habits.value.find((h) => h.id === id)
+    if (habit) Object.assign(habit, data)
   }
 
-  function toggleToday(id) {
+  async function deleteHabit(id) {
+    const before = habits.value
+    habits.value = habits.value.filter((h) => h.id !== id)
+    try {
+      await api(`/habits/${id}`, { method: 'DELETE' })
+    } catch (err) {
+      habits.value = before
+      fail(err)
+    }
+  }
+
+  // Optimistic: update the screen right away, roll back if the server says no.
+  async function toggleToday(id) {
     const habit = habits.value.find((h) => h.id === id)
     if (!habit) return
     const key = todayKey()
-    habit.completions = isDoneOn(habit, key)
-      ? habit.completions.filter((k) => k !== key)
-      : [...habit.completions, key]
+    const wasDone = isDoneOn(habit, key)
+    habit.completions = wasDone ? habit.completions.filter((k) => k !== key) : [...habit.completions, key]
+    try {
+      await api(`/habits/${id}/checkins/${key}`, { method: wasDone ? 'DELETE' : 'PUT' })
+    } catch (err) {
+      habit.completions = wasDone ? [...habit.completions, key] : habit.completions.filter((k) => k !== key)
+      fail(err)
+    }
   }
 
-  return { habits, doneToday, addHabit, deleteHabit, toggleToday }
+  async function loadSample() {
+    try {
+      habits.value = await api('/habits/sample', { method: 'POST', body: { today: todayKey() } })
+    } catch (err) {
+      fail(err)
+    }
+  }
+
+  function reset() {
+    habits.value = []
+    loaded.value = false
+  }
+
+  return {
+    habits, loading, loaded, error, dueToday, completedToday,
+    fetchHabits, addHabit, updateHabit, deleteHabit, toggleToday, loadSample, reset,
+  }
 }

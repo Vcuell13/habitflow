@@ -1,11 +1,15 @@
 {
   "name": "habitflow",
-  "version": "0.1.0",
-  "description": "",
+  "version": "1.0.0",
+  "description": "HabitFlow - a calm, simple habit tracker (Vue 3 + Cloudflare Workers + D1)",
   "scripts": {
+    "setup": "node scripts/setup.js",
     "dev": "vite",
+    "dev:api": "wrangler dev --port 8787",
     "build": "vite build",
     "preview": "vite preview",
+    "db:setup": "wrangler d1 execute habitflow-db --remote --yes --file=db/schema.sql && wrangler d1 execute habitflow-db --remote --yes --file=db/seed.sql",
+    "db:setup:local": "wrangler d1 execute habitflow-db --local --file=db/schema.sql && wrangler d1 execute habitflow-db --local --file=db/seed.sql",
     "deploy": "npm run build && wrangler deploy"
   },
   "keywords": [],
